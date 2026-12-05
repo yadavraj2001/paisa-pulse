@@ -19,10 +19,10 @@
 </header>
 <section id="auth" class="wrap auth" aria-labelledby="authTitle">
  <div><p class="eyebrow">PERSONAL LEDGER / INDIA</p><h1 id="authTitle">Know where your<br><em>paisa</em> goes.</h1><p class="lede">One private dashboard for everyday expenses, monthly budgets, and spending reports.</p></div>
- <form class="panel auth-form" id="authForm">
+ <form class="panel auth-form" id="authForm" method="post">
   <p class="eyebrow">ACCOUNT</p><h2>Open your ledger</h2>
-  <label>Email<input name="email" type="email" autocomplete="username" maxlength="254" required></label>
-  <label>Password<input name="password" type="password" autocomplete="current-password" minlength="12" maxlength="256" required></label>
+  <label>Email<input id="authEmail" type="email" autocomplete="username" maxlength="254" required></label>
+  <label>Password<input id="authPassword" type="password" autocomplete="current-password" minlength="12" maxlength="256" required></label>
   <p class="muted">New account passwords need at least 12 characters.</p>
   <p id="authError" class="error" role="alert"></p>
   <div class="dialog-actions"><button class="ghost" type="submit" value="register">Create account</button><button class="primary" type="submit" value="login">Sign in</button></div>

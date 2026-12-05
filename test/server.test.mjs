@@ -34,8 +34,17 @@ test('serves actual dashboard and known assets, not database or source',async t=
  const page=await app.request('/');
  assert.equal(page.status,200);
  assert.match(page.body,/Open your ledger/);
+ assert.match(page.body,/<form[^>]+id="authForm"[^>]+method="post"/);
+ assert.doesNotMatch(page.body,/<input[^>]+name="(?:email|password)"/);
  assert.match(page.headers.get('content-security-policy'),/frame-ancestors 'none'/);
  for(const url of ['/dashboard.mjs','/ledger.mjs','/style.css','/pulse.svg']) assert.equal((await app.request(url)).status,200);
+ const ledger=await app.request('/ledger.mjs');
+ assert.equal(ledger.body,await readFile(new URL('../ledger.mjs',import.meta.url),'utf8'));
+ const browserModule=await import('data:text/javascript;base64,'+Buffer.from(ledger.body).toString('base64'));
+ const dashboard=(await app.request('/dashboard.mjs')).body;
+ const imports=dashboard.match(/import \{([^}]+)\} from '\/ledger\.mjs'/);
+ assert.ok(imports);
+ for (const name of imports[1].split(',')) assert.ok(Object.hasOwn(browserModule,name.trim()),name);
  assert.equal((await app.request('/src/paisa-http.mjs')).status,404);
  assert.equal((await app.request('/data/paisa.sqlite')).status,404);
 });

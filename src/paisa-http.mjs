@@ -3,6 +3,7 @@ import {promisify} from 'node:util';
 import {randomBytes, randomUUID, scrypt, timingSafeEqual, createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {demo, validExpense, validDate} from '../ledger.mjs';
+import browserLedger from './ledger-browser-source.mjs';
 import {localStore} from '../store.mjs';
 
 const ttl=60*60*24*7;
@@ -37,7 +38,7 @@ CREATE TABLE IF NOT EXISTS budgets(
 const statics={
  '/':[readFileSync(new URL('../index.html',import.meta.url)),'text/html; charset=utf-8'],
  '/dashboard.mjs':[readFileSync(new URL('../web/dashboard.mjs',import.meta.url)),'text/javascript; charset=utf-8'],
- '/ledger.mjs':[readFileSync(new URL('../ledger.mjs',import.meta.url)),'text/javascript; charset=utf-8'],
+ '/ledger.mjs':[browserLedger,'text/javascript; charset=utf-8'],
  '/style.css':[readFileSync(new URL('../style.css',import.meta.url)),'text/css; charset=utf-8'],
  '/pulse.svg':[readFileSync(new URL('../pulse.svg',import.meta.url)),'image/svg+xml'],
 };

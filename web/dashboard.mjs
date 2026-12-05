@@ -51,7 +51,7 @@ $('authForm').addEventListener('submit',async event=>{
  event.preventDefault();
  const form=event.currentTarget;
  const action=event.submitter?.value??'login';
- const data=Object.fromEntries(new FormData(form));
+ const data={email:$('authEmail').value,password:$('authPassword').value};
  $('authError').textContent='';
  const buttons=[...form.querySelectorAll('button')];
  buttons.forEach(b=>b.disabled=true);
@@ -62,7 +62,7 @@ $('authForm').addEventListener('submit',async event=>{
  finally{buttons.forEach(b=>b.disabled=false);}
 });
 $('logout').addEventListener('click',async()=>{
- try{await api('logout',{method:'POST'});setAccount(null);$('authForm').elements.email.focus();}
+ try{await api('logout',{method:'POST'});setAccount(null);$('authEmail').focus();}
  catch(e){warn(e.message);}
 });
 const today=dateKey();
