@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="300" viewBox="0 0 960 300" role="img" aria-labelledby="title desc">
+  <title id="title">Paisa Pulse data flow</title>
+  <desc id="desc">A responsive browser sends same-origin JSON requests to Node, which validates sessions, checks account ownership and persists data in SQLite.</desc>
+  <rect width="960" height="300" rx="24" fill="#111329"/>
+  <text x="44" y="58" font-family="sans-serif" font-size="30" font-weight="bold" fill="#f5efff">Paisa Pulse / Data flow</text>
+  <g fill="#211f3f" stroke="#7771bd" stroke-width="2">
+    <rect x="44" y="106" width="245" height="128" rx="14"/>
+    <rect x="357" y="106" width="245" height="128" rx="14"/>
+    <rect x="670" y="106" width="245" height="128" rx="14"/>
+  </g>
+  <g font-family="sans-serif" font-size="23" font-weight="bold" fill="#e6dfff">
+    <text x="64" y="144">Browser</text><text x="377" y="144">Node.js API</text><text x="690" y="144">SQLite</text>
+  </g>
+  <g font-family="sans-serif" font-size="16" fill="#c8c8e6">
+    <text x="64" y="181">Responsive dashboard</text><text x="64" y="207">Budgets, filters, CSV</text>
+    <text x="377" y="181">Auth and validation</text><text x="377" y="207">Account-scoped queries</text>
+    <text x="690" y="181">Accounts and sessions</text><text x="690" y="207">Expenses and budgets</text>
+  </g>
+  <g stroke="#75e3c1" stroke-width="3" fill="none">
+    <path d="M301 170h41m-9-7 9 7-9 7"/>
+    <path d="M614 170h41m-9-7 9 7-9 7"/>
+  </g>
+  <text x="44" y="272" font-family="sans-serif" font-size="15" fill="#75e3c1">SAME-ORIGIN REQUESTS  /  INTEGER PAISE  /  SEPARATE ACCOUNT LEDGERS</text>
+</svg>

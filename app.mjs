@@ -1,8 +1,6 @@
-import {categories,money,monthKey,dateKey,paise,validExpense,select,summarize,csv,demo,readState} from './ledger.mjs';
+import {categories,money,monthKey,dateKey,paise,validExpense,select,summarize,csv} from './ledger.mjs';
 const $ = id => document.getElementById(id);
-const key = 'paisa-pulse:v1';
 const currentMonth = monthKey();
-const fresh = () => ({version:1,rows:demo(),budgets:{[currentMonth]:120000}});
 const currency = n => money.format(n/100);
 const numeric = n => (n/100).toFixed(2).replace(/\.00$/,'');
 const put = (el,tag,value,cls) => {
@@ -14,19 +12,59 @@ const put = (el,tag,value,cls) => {
 };
 const warn = message => { $('storageWarning').hidden=false; $('storageWarning').textContent=message; };
 const announce = message => { $('status').textContent=message; };
-let state = fresh(), writable=true, corrupt=false, editId=null, deleteId=null, visible=[];
-try {
-  const original=localStorage.getItem(key);
-  if (original) {
-    try { state=readState(original); }
-    catch { corrupt=true; warn('Stored data could not be opened. Showing sample data without replacing your original ledger. Reset to restore saving.'); }
-  }
-} catch { writable=false; warn('Local storage is disabled. Changes will be lost after this page is closed.'); }
-function save() {
-  if (!writable || corrupt) return;
-  try { localStorage.setItem(key,JSON.stringify(state)); }
-  catch { warn('This browser could not save your latest changes. Export a CSV before closing the page.'); }
+let state={rows:[],budget:0,month:null}, requestId=0, editId=null, deleteId=null, visible=[];
+const clearWarning=()=>{$('storageWarning').hidden=true;};
+function setAccount(account) {
+ requestId++;
+ $('auth').hidden=!!account;
+ $('dashboard').hidden=!account;
+ $('logout').hidden=!account;
+ $('accountLabel').textContent=account?.email??'';
+ if(!account) {
+  for(const d of document.querySelectorAll('dialog[open]')) {d.returnValue='';d.close();}
+  state={rows:[],budget:0,month:null};
+  $('query').value='';$('filter').value='';$('month').value=currentMonth;
+  clearWarning();render();
+ }
 }
+async function api(path,{method='GET',data,anonymous=false}={}) {
+ const res=await fetch('/api/'+path,{method,credentials:'same-origin',
+  ...(data===undefined?{}:{headers:{'content-type':'application/json'},body:JSON.stringify(data)})});
+ const result=await res.json();
+ if(!res.ok) {
+   if(res.status===401&&!anonymous) setAccount(null);
+   throw Object.assign(new Error(result.error??'Request failed.'),{status:res.status});
+ }
+ return result;
+}
+async function load() {
+ const seq=++requestId, month=viewing();
+ clearWarning();
+ $('month').setAttribute('aria-busy','true');
+ try {
+  const result=await api('ledger?month='+encodeURIComponent(month));
+  if(seq===requestId){state={...result,month};render();}
+ } catch(e){if(seq===requestId)warn(e.message);}
+ finally{if(seq===requestId)$('month').removeAttribute('aria-busy');}
+}
+$('authForm').addEventListener('submit',async event=>{
+ event.preventDefault();
+ const form=event.currentTarget;
+ const action=event.submitter?.value??'login';
+ const data=Object.fromEntries(new FormData(form));
+ $('authError').textContent='';
+ const buttons=[...form.querySelectorAll('button')];
+ buttons.forEach(b=>b.disabled=true);
+ try{
+  const account=await api(action,{method:'POST',data,anonymous:true});
+  form.reset();setAccount(account);await load();$('add').focus();
+ }catch(e){$('authError').textContent=e.message;}
+ finally{buttons.forEach(b=>b.disabled=false);}
+});
+$('logout').addEventListener('click',async()=>{
+ try{await api('logout',{method:'POST'});setAccount(null);$('authForm').elements.email.focus();}
+ catch(e){warn(e.message);}
+});
 const today=dateKey();
 $('month').value=currentMonth;
 for (const category of categories) {
@@ -37,8 +75,8 @@ const viewing = () => $('month').value || currentMonth;
 const transactionDate = value => new Intl.DateTimeFormat('en-IN',{day:'numeric', month:'short',timeZone:'UTC'}).format(new Date(value+'T00:00:00Z'));
 function render() {
   const month=viewing();
-  const monthly=select(state.rows,{month});
-  const summary=summarize(monthly,state.budgets[month]||0);
+  const monthly=state.month===month?state.rows:[];
+  const summary=summarize(monthly,state.month===month?state.budget:0);
   const top=summary.ranking[0];
   $('total').textContent=currency(summary.total);
   $('count').textContent=summary.count+' '+(summary.count===1?'transaction':'transactions')+' this month';
@@ -65,7 +103,7 @@ function render() {
   const list=$('transactions'); list.replaceChildren();
   $('empty').hidden=visible.length>0;
   $('export').disabled=visible.length===0;
-  $('demoAdd').disabled=state.rows.some(r=>r.id==='demo-bump-'+month);
+  $('seed').disabled=state.month!==month||state.rows.length>0;
   for (const row of visible) {
     const li=put(list,'li'), detail=put(li,'div',undefined,'transaction-detail');
     put(detail,'b',row.title);
@@ -92,33 +130,41 @@ function openExpense(row) {
 }
 $('add').addEventListener('click',()=>openExpense());
 for (const button of document.querySelectorAll('[data-close]')) button.addEventListener('click',()=>button.closest('dialog').close());
-$('expenseForm').addEventListener('submit',event=>{
-  event.preventDefault();
-  const data=new FormData(event.currentTarget);
-  const id = editId ?? (globalThis.crypto?.randomUUID?.() || Date.now().toString(36)+Math.random().toString(36).slice(2));
-  const row={id,title:data.get('title').trim(),amount:paise(data.get('amount')),date:data.get('date'),category:data.get('category')};
-  if (!validExpense(row)) { $('expenseError').textContent='Enter a description, a positive amount with up to two decimals, and a valid date.'; return; }
-  if (!editId && state.rows.length>=10000) { $('expenseError').textContent='This demo can store up to 10,000 entries.'; return; }
-  state.rows=editId ? state.rows.map(r=>r.id===editId?row:r) : [row,...state.rows];
-  save(); $('month').value=row.date.slice(0,7); $('query').value=''; $('filter').value='';
-  $('expenseDialog').close(); render(); $('add').focus(); announce(editId?'Expense updated.':'Expense added.');
+$('expenseForm').addEventListener('submit',async event=>{
+ event.preventDefault();
+ const button=event.submitter;
+ const data=new FormData(event.currentTarget), editing=editId;
+ const row={title:data.get('title').trim(),amount:paise(data.get('amount')),date:data.get('date'),category:data.get('category')};
+ if(!validExpense({...row,id:editing??'new'})){ $('expenseError').textContent='Enter a description, a positive amount with up to two decimals, and a valid date.';return;}
+ $('expenseError').textContent='';if(button)button.disabled=true;
+ try{
+  await api(editing?'expenses/'+editing:'expenses',{method:editing?'PUT':'POST',data:row});
+  $('month').value=row.date.slice(0,7);$('query').value='';$('filter').value='';
+  $('expenseDialog').close();await load();$('add').focus();announce(editing?'Expense updated.':'Expense added.');
+ }catch(e){$('expenseError').textContent=e.message;}
+ finally{if(button)button.disabled=false;}
 });
-$('deleteDialog').addEventListener('close',()=>{
-  if ($('deleteDialog').returnValue!=='delete') return;
-  state.rows=state.rows.filter(r=>r.id!==deleteId); save(); render(); $('add').focus(); announce('Expense deleted.');
+$('deleteDialog').addEventListener('close',async()=>{
+ if($('deleteDialog').returnValue!=='delete')return;
+ const id=deleteId;
+ try{await api('expenses/'+id,{method:'DELETE'});await load();$('add').focus();announce('Expense deleted.');}
+ catch(e){warn(e.message);}
 });
 $('editBudget').addEventListener('click',()=>{
-  $('budgetForm').elements.budget.value=numeric(state.budgets[viewing()]||0);
+  $('budgetForm').elements.budget.value=numeric(state.month===viewing()?state.budget:0);
   $('budgetError').textContent=''; $('budgetDialog').showModal();
 });
-$('budgetForm').addEventListener('submit',event=>{
-  event.preventDefault();
-  const amount=paise(new FormData(event.currentTarget).get('budget'));
-  if (amount===null) { $('budgetError').textContent='Enter a non-negative budget with up to two decimals.'; return; }
-  if (amount===0) delete state.budgets[viewing()]; else state.budgets[viewing()]=amount;
-  save(); $('budgetDialog').close(); render(); announce('Budget updated.');
+$('budgetForm').addEventListener('submit',async event=>{
+ event.preventDefault();
+ const amount=paise(new FormData(event.currentTarget).get('budget'));
+ if(amount===null){$('budgetError').textContent='Enter a non-negative budget with up to two decimals.';return;}
+ const button=event.submitter;
+ $('budgetError').textContent='';if(button)button.disabled=true;
+ try{await api('budget',{method:'PUT',data:{month:viewing(),amount}});$('budgetDialog').close();await load();announce('Budget updated.');}
+ catch(e){$('budgetError').textContent=e.message;}
+ finally{if(button)button.disabled=false;}
 });
-$('month').addEventListener('change',()=>{ if (!$('month').value) $('month').value=currentMonth; render(); });
+$('month').addEventListener('change',()=>{if(!$('month').value)$('month').value=currentMonth;render();load();});
 $('filter').addEventListener('change',render);
 $('query').addEventListener('input',render);
 $('export').addEventListener('click',()=>{
@@ -126,18 +172,11 @@ $('export').addEventListener('click',()=>{
   const a=document.createElement('a'); a.href=url; a.download='paisa-pulse-'+viewing()+'.csv'; document.body.append(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),1000); announce('CSV downloaded.');
 });
-$('demoAdd').addEventListener('click',()=>{
-  const month=viewing(), id='demo-bump-'+month;
-  if (state.rows.length>=10000 || state.rows.some(r=>r.id===id)) { announce('No demo entry added.'); return; }
-  state.rows.unshift({id,title:'Groceries demo purchase',amount:45000,category:'Groceries',date:today.startsWith(month)?today:month+'-01'});
-  $('query').value=''; $('filter').value=''; save(); render(); announce('Groceries expense added. Top category: '+$('topCategory').textContent+'.');
-});
-$('reset').addEventListener('click',()=>{ $('resetDialog').returnValue=''; $('resetDialog').showModal(); });
-$('resetDialog').addEventListener('close',()=>{
-  if ($('resetDialog').returnValue!=='reset') return;
-  state=fresh(); corrupt=false;
-  if (writable) $('storageWarning').hidden=true;
-  save(); $('month').value=currentMonth; $('query').value=''; $('filter').value=''; render(); announce('Sample data restored.');
+$('seed').addEventListener('click',async()=>{
+ const button=$('seed');button.disabled=true;
+ try{await api('demo',{method:'POST',data:{month:viewing()}});await load();announce('Sample expenses added.');}
+ catch(e){warn(e.message);render();}
 });
 render();
-
+try{setAccount(await api('session',{anonymous:true}));await load();}
+catch(e){if(e.status!==401)$('authError').textContent='Could not connect to the ledger. Try refreshing.';}

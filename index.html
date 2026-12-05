@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#121328">
-<meta name="description" content="A local-first expense dashboard for everyday spending in rupees.">
+<meta name="description" content="A private, account-based expense dashboard for everyday spending in rupees.">
 <title>Paisa Pulse | Expense dashboard</title>
 <link rel="icon" type="image/svg+xml" href="pulse.svg">
 <link rel="stylesheet" href="style.css">
@@ -14,10 +14,21 @@
 <header class="top">
  <div class="wrap top-inner">
   <a class="brand" href="./"><img src="pulse.svg" width="46" height="46" alt=""><span>Paisa Pulse<small>PERSONAL LEDGER</small></span></a>
-  <span class="private"><i></i> Stored on this device</span>
+  <div class="account"><span id="accountLabel" class="private"></span><button class="ghost" id="logout" type="button" hidden>Sign out</button></div>
  </div>
 </header>
-<main class="wrap">
+<section id="auth" class="wrap auth" aria-labelledby="authTitle">
+ <div><p class="eyebrow">PERSONAL LEDGER / INDIA</p><h1 id="authTitle">Know where your<br><em>paisa</em> goes.</h1><p class="lede">One private dashboard for everyday expenses, monthly budgets, and spending reports.</p></div>
+ <form class="panel auth-form" id="authForm">
+  <p class="eyebrow">ACCOUNT</p><h2>Open your ledger</h2>
+  <label>Email<input name="email" type="email" autocomplete="username" maxlength="254" required></label>
+  <label>Password<input name="password" type="password" autocomplete="current-password" minlength="12" maxlength="256" required></label>
+  <p class="muted">New account passwords need at least 12 characters.</p>
+  <p id="authError" class="error" role="alert"></p>
+  <div class="dialog-actions"><button class="ghost" type="submit" value="register">Create account</button><button class="primary" type="submit" value="login">Sign in</button></div>
+ </form>
+</section>
+<main id="dashboard" class="wrap" hidden>
  <section class="hero">
   <div><p class="eyebrow"><span>01</span> SPENDING OVERVIEW</p><h1>Know where your<br><em>paisa</em> goes.</h1><p class="lede">Track everyday spending and see which category takes the largest share.</p></div>
   <div class="actions"><label for="month">Viewing month<input type="month" id="month"></label><button class="primary" id="add" type="button">＋ Add expense</button></div>
@@ -35,15 +46,15 @@
    <ul id="transactions" class="transactions"></ul><p id="empty" class="muted" hidden>No expenses match these filters.</p>
   </section>
  </div>
- <section class="demo"><div><b>Try the live demo</b><p>In the sample ledger, adding ₹450 to Groceries moves it above Food. Reset restores the sample and clears your local entries.</p></div><div class="demo-actions"><button class="ghost" type="button" id="demoAdd">Add ₹450 groceries</button><button class="ghost" type="button" id="reset">Reset demo</button></div></section>
- <footer>PAISA PULSE &nbsp; / &nbsp; Local-first portfolio demo</footer>
+ <section class="demo"><div><b>Try the live demo</b><p>Add fictional expenses to an empty month, or use your own entries. No existing transactions are overwritten.</p></div><div class="demo-actions"><button class="ghost" type="button" id="seed">Add sample expenses</button></div></section>
+ <footer>PAISA PULSE &nbsp; / &nbsp; Private account workspace</footer>
  <p id="status" class="sr-only" role="status"></p>
 </main>
 <dialog id="expenseDialog">
  <form id="expenseForm">
  <p class="eyebrow">LEDGER ENTRY</p><h2 id="formTitle">Add expense</h2>
  <label>Description<input id="description" name="title" maxlength="70" placeholder="e.g. Vegetables and fruit" required></label>
- <div class="split"><label>Amount (₹)<input name="amount" inputmode="decimal" pattern="[0-9]{1,7}(\.[0-9]{1,2})?" placeholder="0.00" required></label><label>Category<select name="category" id="expenseCategory" required></select></label></div>
+ <div class="split"><label>Amount (₹)<input name="amount" inputmode="decimal" pattern="[0-9]{1,7}([.][0-9]{1,2})?" placeholder="0.00" required></label><label>Category<select name="category" id="expenseCategory" required></select></label></div>
  <label>Date<input name="date" type="date" required></label>
  <p class="error" id="expenseError" role="alert"></p>
  <div class="dialog-actions"><button type="button" class="ghost" data-close>Cancel</button><button type="submit" class="primary">Save expense</button></div>
@@ -51,12 +62,9 @@
 </dialog>
 <dialog id="budgetDialog">
  <form id="budgetForm"><p class="eyebrow">MONTHLY PLAN</p><h2>Edit budget</h2>
- <label>Monthly budget (₹)<input name="budget" inputmode="decimal" pattern="[0-9]{1,7}(\.[0-9]{1,2})?" placeholder="0.00" required></label><p class="muted">Enter 0 to remove this month's budget.</p>
+ <label>Monthly budget (₹)<input name="budget" inputmode="decimal" pattern="[0-9]{1,7}([.][0-9]{1,2})?" placeholder="0.00" required></label><p class="muted">Enter 0 to remove this month's budget.</p>
  <p id="budgetError" class="error" role="alert"></p>
  <div class="dialog-actions"><button type="button" class="ghost" data-close>Cancel</button><button type="submit" class="primary">Save budget</button></div></form>
-</dialog>
-<dialog id="resetDialog">
- <form method="dialog"><p class="eyebrow">DEMO DATA</p><h2>Reset this ledger?</h2><p class="muted">This will replace all expenses and budgets stored by Paisa Pulse on this device with sample data.</p><div class="dialog-actions"><button class="ghost" value="cancel" autofocus>Cancel</button><button class="primary" value="reset">Reset ledger</button></div></form>
 </dialog>
 <dialog id="deleteDialog">
  <form method="dialog"><p class="eyebrow">LEDGER ENTRY</p><h2>Delete expense?</h2><p id="deleteDescription" class="muted"></p><div class="dialog-actions"><button class="ghost" value="cancel" autofocus>Cancel</button><button class="primary" value="delete">Delete expense</button></div></form>
