@@ -8,9 +8,10 @@ A private, India-first expense and budgeting dashboard for students and early-ca
 
 ## Run it
 
-**Requires Node.js 24 or later.** No third-party runtime dependencies, database service, account keys, or build step.
+**Requires Node.js 24 or later.** The local SQLite mode needs no database service, account keys, or build step.
 
 ```sh
+npm ci
 npm start
 ```
 
@@ -22,6 +23,16 @@ Open **http://127.0.0.1:4174**. Register with a fictional email, such as `demo@e
 | `HOST` | `127.0.0.1` (local use) |
 | `DB_PATH` | `data/paisa.sqlite`; change to a persistent volume path if needed |
 | `PUBLIC_ORIGIN` | Optional exact HTTPS origin, e.g. `https://example.test`. Required for non-loopback binding; configure a TLS reverse proxy separately. |
+
+## Deploy on Vercel
+
+Vercel uses the root `server.ts` entry point. Browser-only JavaScript lives in `web/` and is served to clients, not executed by Node. Use the repository root, Node.js 24.x, and no custom build or output-directory override.
+
+1. Connect a persistent Turso/libSQL database to the Vercel project. Set `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` as server-side environment variables; never commit or share the token. Use separate databases for preview and production if both are enabled.
+2. Deploy and open the generated URL. The backend initializes its tables on first API use. Without the database variables, the frontend loads but API requests intentionally return 503; there is no ephemeral database fallback.
+3. Verify registration with a fictional account, adding an expense, signing out and back in, and finding the same expense after a redeploy. Local database contents are not automatically migrated. If you have existing accounts or expenses to move, back up and plan the migration before switching.
+
+See the [Vercel Node server guide](https://vercel.com/changelog/deploy-node-servers-with-zero-configuration) and [Turso integration](https://vercel.com/marketplace/tursocloud/database).
 
 ## Demo in 45 seconds
 

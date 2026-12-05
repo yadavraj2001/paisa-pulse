@@ -5,7 +5,7 @@ import {mkdtemp,rm,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
-import {createApp} from '../server.mjs';
+import {createApp} from '../src/paisa-http.mjs';
 
 const month='2026-12';
 const expense={title:'Market',category:'Groceries',amount:45025,date:month+'-05'};
@@ -35,8 +35,8 @@ test('serves actual dashboard and known assets, not database or source',async t=
  assert.equal(page.status,200);
  assert.match(page.body,/Open your ledger/);
  assert.match(page.headers.get('content-security-policy'),/frame-ancestors 'none'/);
- for(const url of ['/app.mjs','/ledger.mjs','/style.css','/pulse.svg']) assert.equal((await app.request(url)).status,200);
- assert.equal((await app.request('/server.mjs')).status,404);
+ for(const url of ['/dashboard.mjs','/ledger.mjs','/style.css','/pulse.svg']) assert.equal((await app.request(url)).status,200);
+ assert.equal((await app.request('/src/paisa-http.mjs')).status,404);
  assert.equal((await app.request('/data/paisa.sqlite')).status,404);
 });
 

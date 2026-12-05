@@ -1,4 +1,4 @@
-import {categories,money,monthKey,dateKey,paise,validExpense,select,summarize,csv} from './ledger.mjs';
+import {categories,money,monthKey,dateKey,paise,validExpense,select,summarize,csv} from '/ledger.mjs';
 const $ = id => document.getElementById(id);
 const currentMonth = monthKey();
 const currency = n => money.format(n/100);
