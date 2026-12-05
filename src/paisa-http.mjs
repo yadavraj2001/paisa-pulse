@@ -1,11 +1,9 @@
 import {createServer} from 'node:http';
 import {promisify} from 'node:util';
 import {randomBytes, randomUUID, scrypt, timingSafeEqual, createHash} from 'node:crypto';
-import {DatabaseSync} from 'node:sqlite';
-import {mkdirSync, readFileSync} from 'node:fs';
-import {dirname, resolve} from 'node:path';
-import {pathToFileURL} from 'node:url';
-import {demo, validExpense, validDate} from './ledger.mjs';
+import {readFileSync} from 'node:fs';
+import {demo, validExpense, validDate} from '../ledger.mjs';
+import {localStore} from '../store.mjs';
 
 const ttl=60*60*24*7;
 const schema=`
@@ -36,13 +34,13 @@ CREATE TABLE IF NOT EXISTS budgets(
  amount INTEGER NOT NULL CHECK(amount BETWEEN 1 AND 999999999),
  PRIMARY KEY(account_id,month)
 ) STRICT;`;
-const statics=Object.fromEntries(Object.entries({
- '/':'index.html',
- '/app.mjs':'app.mjs',
- '/ledger.mjs':'ledger.mjs',
- '/style.css':'style.css',
- '/pulse.svg':'pulse.svg',
-}).map(([p,f])=>[p,[readFileSync(new URL(f,import.meta.url)),{html:'text/html; charset=utf-8',mjs:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8',svg:'image/svg+xml'}[f.split('.').at(-1)]]]));
+const statics={
+ '/':[readFileSync(new URL('../index.html',import.meta.url)),'text/html; charset=utf-8'],
+ '/dashboard.mjs':[readFileSync(new URL('../web/dashboard.mjs',import.meta.url)),'text/javascript; charset=utf-8'],
+ '/ledger.mjs':[readFileSync(new URL('../ledger.mjs',import.meta.url)),'text/javascript; charset=utf-8'],
+ '/style.css':[readFileSync(new URL('../style.css',import.meta.url)),'text/css; charset=utf-8'],
+ '/pulse.svg':[readFileSync(new URL('../pulse.svg',import.meta.url)),'image/svg+xml'],
+};
 const digest=x=>createHash('sha256').update(x).digest('hex');
 const hashPassword=promisify(scrypt);
 const fakeSalt='c6980e7b762a51e9af05675c1f584a61';
@@ -74,13 +72,10 @@ async function readJson(req) {
  return x;
 }
 
-export function createApp({dbPath=':memory:',publicOrigin,now=Date.now,secureCookies=publicOrigin?.startsWith('https://')??false}={}) {
- if(dbPath!==':memory:') mkdirSync(dirname(resolve(dbPath)),{recursive:true,mode:0o700});
- const db=new DatabaseSync(dbPath);
- db.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=3000;');
- db.exec(schema);
+export function createApp({dbPath=':memory:',publicOrigin,now=Date.now,secureCookies=publicOrigin?.startsWith('https://')??false,store,cloud=false}={}) {
+ const db=store??(cloud?undefined:localStore(dbPath,schema));
  const minutes=new Map();
- const prepare=sql=>db.prepare(sql);
+ const prepare=sql=>db?.prepare(sql);
  const byEmail=prepare('SELECT id,email,salt,password_hash FROM accounts WHERE email=?');
  const insertAccount=prepare('INSERT INTO accounts (email,salt,password_hash) VALUES (?,?,?)');
  const createSession=prepare('INSERT INTO sessions (token_hash,account_id,expires) VALUES (?,?,?)');
@@ -90,8 +85,12 @@ export function createApp({dbPath=':memory:',publicOrigin,now=Date.now,secureCoo
  const rows=prepare('SELECT id,title,category,amount,date FROM expenses WHERE account_id=? AND date BETWEEN ? AND ? ORDER BY date DESC,id DESC');
  const monthRows=(id,month)=>rows.all(id,month+'-01',month+'-31');
  const budget=prepare('SELECT amount FROM budgets WHERE account_id=? AND month=?');
- const count=prepare('SELECT count(*) AS n FROM expenses WHERE account_id=?');
- const add=prepare('INSERT INTO expenses (id,account_id,title,category,amount,date) VALUES (?,?,?,?,?,?)');
+ const add=prepare('INSERT INTO expenses (id,account_id,title,category,amount,date) SELECT ?,?,?,?,?,? WHERE (SELECT count(*) FROM expenses WHERE account_id=?)<?');
+ const sample=prepare(`WITH seed(id,title,category,amount,date) AS (VALUES ${Array(5).fill('(?,?,?,?,?)').join(',')})
+  INSERT INTO expenses (id,account_id,title,category,amount,date)
+  SELECT id,?,title,category,amount,date FROM seed
+  WHERE NOT EXISTS (SELECT 1 FROM expenses WHERE account_id=? AND date BETWEEN ? AND ?)
+    AND (SELECT count(*) FROM expenses WHERE account_id=?)+5<=?`);
  const update=prepare('UPDATE expenses SET title=?,category=?,amount=?,date=? WHERE id=? AND account_id=?');
  const remove=prepare('DELETE FROM expenses WHERE id=? AND account_id=?');
  const setBudget=prepare('INSERT INTO budgets VALUES (?,?,?) ON CONFLICT(account_id,month) DO UPDATE SET amount=excluded.amount');
@@ -118,34 +117,36 @@ export function createApp({dbPath=':memory:',publicOrigin,now=Date.now,secureCoo
        return res.end(method==='HEAD'?undefined:content);
      }
      if (!path.startsWith('/api/')) throw fail(404,'Not found.');
+     if (!db) throw fail(503,'Hosted database is not configured.');
+     if (db.ensure) await db.ensure(schema);
      if (method!=='GET' && (["cross-site","same-site"].includes(req.headers['sec-fetch-site']) ||
-         (req.headers.origin && req.headers.origin!==(publicOrigin??('http://'+req.headers.host))))) throw fail(403,'Cross-origin requests are not allowed.');
+         (req.headers.origin && req.headers.origin!==(publicOrigin??((cloud?'https://':'http://')+req.headers.host))))) throw fail(403,'Cross-origin requests are not allowed.');
      if (method==='POST' && (path==='/api/register'||path==='/api/login')) {
        repeat(req);
        const {email,password}=credentials(await readJson(req));
-       let account=byEmail.get(email);
+       let account=await byEmail.get(email);
        if (path==='/api/register') {
          if(account) throw fail(409,'An account with that email already exists.');
          const salt=randomBytes(16).toString('hex');
          const hash=(await hashPassword(password,salt,64)).toString('hex');
-         try { insertAccount.run(email,salt,hash); }
-         catch(e){ if(byEmail.get(email)) throw fail(409,'An account with that email already exists.'); throw e; }
-         account=byEmail.get(email);
+         try { await insertAccount.run(email,salt,hash); }
+         catch(e){ if(await byEmail.get(email)) throw fail(409,'An account with that email already exists.'); throw e; }
+         account=await byEmail.get(email);
        } else {
          const supplied=await hashPassword(password,account?.salt??fakeSalt,64);
          if(!account || !timingSafeEqual(supplied,Buffer.from(account.password_hash,'hex'))) throw fail(401,'Email or password was incorrect.');
        }
        const old=tokenFrom(req);
-       if(old) clearSession.run(digest(old));
+       if(old) await clearSession.run(digest(old));
        const token=randomBytes(32).toString('hex');
-       expireSessions.run(time());
-       createSession.run(digest(token),account.id,time()+ttl);
+       await expireSessions.run(time());
+       await createSession.run(digest(token),account.id,time()+ttl);
        return send(res,path==='/api/register'?201:200,{email:account.email},{'set-cookie':cookie(token,ttl)});
      }
      const token=tokenFrom(req);
-     const account=token?session.get(digest(token),time()):undefined;
+     const account=token?await session.get(digest(token),time()):undefined;
      if (method==='POST'&&path==='/api/logout') {
-       if(token) clearSession.run(digest(token));
+       if(token) await clearSession.run(digest(token));
        return send(res,200,{ok:true},{'set-cookie':cookie('',0)});
      }
      if (!account) throw fail(401,'Sign in first.');
@@ -153,30 +154,29 @@ export function createApp({dbPath=':memory:',publicOrigin,now=Date.now,secureCoo
      if (method==='GET'&&path==='/api/ledger') {
        const month=url.searchParams.get('month');
        if(!dateMonth(month)) throw fail(400,'Use a YYYY-MM month.');
-       return send(res,200,{rows:monthRows(account.id,month),budget:budget.get(account.id,month)?.amount??0});
+       return send(res,200,{rows:await monthRows(account.id,month),budget:(await budget.get(account.id,month))?.amount??0});
      }
      if (method==='POST'&&path==='/api/demo') {
        const {month}=await readJson(req);
        if(!dateMonth(month)) throw fail(400,'Use a YYYY-MM month.');
-       db.exec('BEGIN IMMEDIATE');
-       try {
-         if(monthRows(account.id,month).length) throw fail(409,'Sample data can only be added to a month with no expenses.');
-         if(count.get(account.id).n+5>maxEntries) throw fail(409,'Ledger entry limit reached.');
-         for (const row of demo(month)) add.run(randomUUID(),account.id,row.title,row.category,row.amount,row.date);
-         db.exec('COMMIT');
-       } catch(e) {db.exec('ROLLBACK');throw e;}
+       const entries=demo(month).flatMap(row=>[randomUUID(),row.title,row.category,row.amount,row.date]);
+       const result=await sample.run(...entries,account.id,account.id,month+'-01',month+'-31',account.id,maxEntries);
+       if(!result.changes) {
+         if((await monthRows(account.id,month)).length) throw fail(409,'Sample data can only be added to a month with no expenses.');
+         throw fail(409,'Ledger entry limit reached.');
+       }
        return send(res,201,{ok:true});
      }
      if (method==='PUT'&&path==='/api/budget') {
        const {month,amount}=await readJson(req);
        if(!dateMonth(month)||!Number.isSafeInteger(amount)||amount<0||amount>999999999) throw fail(400,'Enter a valid monthly budget.');
-       if(amount) setBudget.run(account.id,month,amount);
-       else removeBudget.run(account.id,month);
+       if(amount) await setBudget.run(account.id,month,amount);
+       else await removeBudget.run(account.id,month);
        return send(res,200,{ok:true});
      }
      const item=/^\/api\/expenses\/([^/]+)$/.exec(path);
      if (method==='DELETE'&&item&&rowId(item[1])) {
-       if(!remove.run(item[1],account.id).changes) throw fail(404,'Expense not found.');
+       if(!(await remove.run(item[1],account.id)).changes) throw fail(404,'Expense not found.');
        return send(res,200,{ok:true});
      }
      const isNew=path==='/api/expenses'&&method==='POST';
@@ -186,9 +186,8 @@ export function createApp({dbPath=':memory:',publicOrigin,now=Date.now,secureCoo
        const title=typeof input.title==='string'?input.title.trim():'';
        if (!validExpense({id,title,category,amount,date})||date.startsWith('0000-')) throw fail(400,'Enter a valid title, category, date and amount.');
        if (isNew) {
-         if(count.get(account.id).n>=maxEntries) throw fail(409,'Ledger entry limit reached.');
-         add.run(id,account.id,title,category,amount,date);
-       } else if (!update.run(title,category,amount,date,id,account.id).changes) throw fail(404,'Expense not found.');
+         if(!(await add.run(id,account.id,title,category,amount,date,account.id,maxEntries)).changes) throw fail(409,'Ledger entry limit reached.');
+       } else if (!(await update.run(title,category,amount,date,id,account.id)).changes) throw fail(404,'Expense not found.');
        return send(res,isNew?201:200,{id,title,category,amount,date});
      }
      throw fail(404,'Not found.');
@@ -198,15 +197,6 @@ export function createApp({dbPath=':memory:',publicOrigin,now=Date.now,secureCoo
    }
  });
  http.maxHeadersCount=60;
- http.on('close',()=>db.close());
+ http.on('close',()=>db?.close());
  return http;
-}
-if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
- const host=process.env.HOST??'127.0.0.1';
- const port=Number(process.env.PORT??4174);
- const publicOrigin=process.env.PUBLIC_ORIGIN;
- if(publicOrigin && new URL(publicOrigin).origin!==publicOrigin) throw new Error('PUBLIC_ORIGIN must be an origin without a trailing slash or path.');
- if(host!=='127.0.0.1' && !publicOrigin?.startsWith('https://')) throw new Error('For a non-loopback host, set an HTTPS PUBLIC_ORIGIN and use a TLS reverse proxy.');
- const app=createApp({dbPath:process.env.DB_PATH??'data/paisa.sqlite',publicOrigin});
- app.listen(port,host,()=>console.log('Paisa Pulse listening on http://'+host+':'+port));
 }
